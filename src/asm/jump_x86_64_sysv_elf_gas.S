@@ -48,6 +48,12 @@
 .align 16
 jump_fcontext:
     _CET_ENDBR
+    movq  0x8(%rdi), %rdx  /* resume with the saved FS base */
+
+.globl jump_fcontext_with_tls
+.type jump_fcontext_with_tls,@function
+jump_fcontext_with_tls:
+    _CET_ENDBR
     leaq  -0x40(%rsp), %rsp /* prepare stack */
 
 #if !defined(BOOST_USE_TSX)
@@ -104,8 +110,7 @@ jump_fcontext:
     fldcw    0x4(%rsp)  /* restore x87 control-word */
 #endif
 
-    movq 0x8(%rsp), %rcx
-    wrfsbase %rcx /* restore incoming FS base */
+    wrfsbase %rdx /* restore incoming FS base */
 
     movq  0x10(%rsp), %r12  /* restore R12 */
     movq  0x18(%rsp), %r13  /* restore R13 */
@@ -135,6 +140,7 @@ jump_fcontext:
 
     /* indirect jump to context */
     jmp  *%r8
+.size jump_fcontext_with_tls,.-jump_fcontext_with_tls
 .size jump_fcontext,.-jump_fcontext
 
 /* Mark that we don't need executable stack.  */

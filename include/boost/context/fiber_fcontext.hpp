@@ -209,7 +209,7 @@ fcontext_t create_fiber1( StackAlloc && salloc, Fn && fn, void * tls = nullptr) 
     const fcontext_t fctx = make_fcontext( stack_top, size, & fiber_entry< Record, Start >);
     BOOST_ASSERT( nullptr != fctx);
     if ( Start) {
-        boost_context_set_tls( fctx, tls);
+        return jump_fcontext_with_tls( fctx, record, tls).fctx;
     }
     // transfer control structure to context-stack
     return jump_fcontext( fctx, record).fctx;
@@ -336,6 +336,14 @@ public:
         using record = detail::fiber_record< fiber, StackAlloc, Fn >;
         return { detail::create_fiber1< record, true >(
                 std::forward< StackAlloc >( salloc), std::forward< Fn >( fn), tls) };
+    }
+
+    // Select the destination TLS without rewriting its suspended frame.
+    fiber resume_with_tls( void * tls) && {
+        BOOST_ASSERT( nullptr != fctx_ && nullptr != tls);
+        detail::fcontext_t fctx = fctx_;
+        fctx_ = nullptr;
+        return { detail::jump_fcontext_with_tls( fctx, nullptr, tls).fctx };
     }
 
     fiber resume() && {
