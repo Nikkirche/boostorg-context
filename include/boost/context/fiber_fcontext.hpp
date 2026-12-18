@@ -87,15 +87,17 @@ transfer_t fiber_exit( transfer_t t) noexcept {
     return { nullptr, nullptr };
 }
 
-template< typename Rec >
+template< typename Rec, bool Start = false >
 void fiber_entry( transfer_t t) noexcept {
     // transfer control structure to the context-stack
     Rec * rec = static_cast< Rec * >( t.data);
     BOOST_ASSERT( nullptr != t.fctx);
     BOOST_ASSERT( nullptr != rec);
     try {
-        // jump back to `create_context()`
-        t = jump_fcontext( t.fctx, nullptr);
+        // Ordinary construction returns before running the user function.
+        if ( ! Start) {
+            t = jump_fcontext( t.fctx, nullptr);
+        }
         // start executing
         t.fctx = rec->run( t.fctx);
     } catch ( forced_unwind const& ex) {
@@ -167,8 +169,8 @@ public:
     }
 };
 
-template< typename Record, typename StackAlloc, typename Fn >
-fcontext_t create_fiber1( StackAlloc && salloc, Fn && fn) {
+template< typename Record, bool Start = false, typename StackAlloc, typename Fn >
+fcontext_t create_fiber1( StackAlloc && salloc, Fn && fn, void * tls = nullptr) {
     auto sctx = salloc.allocate();
     // reserve space for control structure
 	void * storage = reinterpret_cast< void * >(
@@ -204,8 +206,11 @@ fcontext_t create_fiber1( StackAlloc && salloc, Fn && fn) {
     *((unsigned long*)(reinterpret_cast< uintptr_t >( storage)- 8)) = (unsigned long) ss_base;
     *((unsigned long*)(reinterpret_cast< uintptr_t >( storage)- 16)) = ss_size;
 #endif
-    const fcontext_t fctx = make_fcontext( stack_top, size, & fiber_entry< Record >);
+    const fcontext_t fctx = make_fcontext( stack_top, size, & fiber_entry< Record, Start >);
     BOOST_ASSERT( nullptr != fctx);
+    if ( Start) {
+        boost_context_set_tls( fctx, tls);
+    }
     // transfer control structure to context-stack
     return jump_fcontext( fctx, record).fctx;
 }
@@ -323,6 +328,15 @@ public:
 
     fiber( fiber const& other) noexcept = delete;
     fiber & operator=( fiber const& other) noexcept = delete;
+
+    // Run immediately on caller-owned TLS until the first yield or completion.
+    template< typename StackAlloc, typename Fn >
+    static fiber start_with_tls( void * tls, StackAlloc && salloc, Fn && fn) {
+        BOOST_ASSERT( nullptr != tls);
+        using record = detail::fiber_record< fiber, StackAlloc, Fn >;
+        return { detail::create_fiber1< record, true >(
+                std::forward< StackAlloc >( salloc), std::forward< Fn >( fn), tls) };
+    }
 
     fiber resume() && {
         BOOST_ASSERT( nullptr != fctx_);
